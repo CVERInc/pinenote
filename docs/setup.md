@@ -73,6 +73,47 @@ Three findings worth keeping even if you write your own:
   Do not reconnect the interface over SSH to apply it. `nmcli device disconnect` cuts the
   connection you are giving the command through, and nothing runs the second half.
 
+## When it stops joining the network it always joined
+
+`setup.sh` [11] pins the home connection to 5GHz to keep the Wi-Fi radio off the 2.4GHz
+band the Bluetooth keyboard needs. That pin removes the fallback, and one day the tablet
+stopped joining a network it had joined before. Restarts changed nothing. Phones and
+laptops in the same room were fine.
+
+The router had automatic 5GHz channel selection, and had moved to **channel 132**, a DFS
+channel. A Mac next to the tablet saw that access point at −48 dBm. Over several scans the
+tablet saw nothing on 132, while it did see a neighbour's network on channel 48, so its
+5GHz receiver was working. The kernel's regulatory domain on the tablet was `country 00`,
+which marks 5250–5730 MHz as DFS and passive-scan only. With the profile pinned to 5GHz
+and no access point it could see on that band, NetworkManager never even started an
+attempt. The journal shows the interface sitting in `disconnected` until a different
+network was picked by hand.
+
+Fixing the router's 5GHz channel to 36 brought the same access point into the tablet's
+scan at once, and the pinned profile joined without changes. Channels 36–48 are outside the
+DFS range everywhere, so pick one of those rather than "automatic" for a network this
+tablet depends on. A DFS channel can also be abandoned by the router at any moment when it
+detects radar, which is the same failure arriving later.
+
+To check:
+
+```sh
+nmcli -g 802-11-wireless.band connection show <name>   # "a" = pinned to 5GHz
+nmcli -f SSID,BSSID,CHAN,SIGNAL device wifi list       # is your access point on 5GHz here?
+```
+
+If the second command shows your access point only on 2.4GHz while other devices are
+on its 5GHz band, look at the router's 5GHz channel before anything on the tablet.
+
+Not tested: whether setting a regulatory domain on the tablet would make DFS channels
+visible, and whether the limit is the kernel's or the Wi-Fi firmware's. The router change
+was enough and nothing on the tablet was altered to test it.
+
+A hidden network made this harder to read: the scan shows `--` instead of a name, so the
+tablet cannot tell you which of the nameless entries is yours. Marking the profile
+`wifi.hidden yes` makes the tablet send the network's name wherever it goes, looking for
+it, so prefer an unhidden network over that.
+
 ## setup/pn
 
 One command that shows the state of everything this repository added, and

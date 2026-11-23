@@ -289,6 +289,11 @@ C=/sys/class/bluetooth/hci0/device/power/control
 echo "   BT autosuspend disabled (rule verified to fire on add)"
 
 echo "== [11] Prefer 5GHz for Wi-Fi (freeing 2.4GHz for Bluetooth) =="
+# ⚠️ The pin has a cost: this tablet did not see an access point on DFS channel
+#    132 that a Mac beside it saw at -48 dBm. A router left on automatic 5GHz
+#    channel selection can move there, and a 5GHz-only profile has nowhere else to
+#    go. Fix the router's 5GHz to 36-48. Symptom and checks: docs/setup.md,
+#    "When it stops joining the network it always joined".
 # BCM43455 is a **single chip, shared antenna** for Wi-Fi + Bluetooth. While
 # Wi-Fi sits on 2.4GHz, the Bluetooth keyboard disconnects, drops strokes, or
 # repeats them (dropping a key-up leaves the kernel auto-repeating). The exact
