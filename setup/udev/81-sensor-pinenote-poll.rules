@@ -1,0 +1,11 @@
+# PineNote: read the accelerometer by polling, never through its interrupt.
+#
+# After a resume the sc7a20's data-ready line stays asserted. The kernel's IRQ
+# thread then runs flat out, printing one line per interrupt to the serial
+# console: Wi-Fi commands time out, RCU reports a stalled CPU, the next suspend
+# fails (docs/stability.md, section 2). iio-sensor-proxy only arms that interrupt
+# in its buffer mode, and prefers it when both are offered.
+# Numbered 81 to come after 80-iio-sensor-proxy.rules, which sets both.
+
+SUBSYSTEM=="iio", KERNEL=="iio:device*", ATTR{name}=="sc7a20", \
+  ENV{IIO_SENSOR_PROXY_TYPE}="iio-poll-accel"

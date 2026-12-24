@@ -66,3 +66,47 @@
  	ctx->final = ctx->final_buffer[0];
  	ctx->ebc_buffer_index = 0;
  	ctx->first_switch = true;
+@@ -1193,6 +1199,20 @@
+ 	}
+ 	pr_debug("ebc: min/max frame durations: %u/%u [ms]", min_frame_delay, max_frame_delay);
+ 
++}
++
++/*
++ * A failed power-up leaves power.runtime_error set, and from then on every
++ * pm_runtime_get() returns -EINVAL, also after a system suspend. The failed
++ * resume has already switched everything off again, so tell the PM core that
++ * and let the next refresh try once more. The refresh thread calls straight
++ * back while areas are queued; do not let it spin.
++ */
++static void rockchip_ebc_recover_power(struct device *dev)
++{
++	if (dev->power.runtime_error)
++		pm_runtime_set_suspended(dev);
++	msleep(100);
+ }
+ 
+ static void rockchip_ebc_refresh(struct rockchip_ebc *ebc,
+@@ -1212,7 +1232,9 @@
+ 	/* Resume asynchronously while preparing to refresh. */
+ 	ret = pm_runtime_get(dev);
+ 	if (ret < 0) {
+-		drm_err(drm, "Failed to request resume: %d\n", ret);
++		drm_err_ratelimited(drm, "Failed to request resume: %d\n", ret);
++		pm_runtime_put_noidle(dev);
++		rockchip_ebc_recover_power(dev);
+ 		return;
+ 	}
+ 
+@@ -1275,8 +1297,9 @@
+ 	/* Wait for the resume to complete before writing any registers. */
+ 	ret = pm_runtime_resume(dev);
+ 	if (ret < 0) {
+-		drm_err(drm, "Failed to resume: %d\n", ret);
+-		pm_runtime_put(dev);
++		drm_err_ratelimited(drm, "Failed to resume: %d\n", ret);
++		pm_runtime_put_noidle(dev);
++		rockchip_ebc_recover_power(dev);
+ 		return;
+ 	}
+ 

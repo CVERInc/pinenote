@@ -35,6 +35,11 @@ gsettings set org.gnome.settings-daemon.plugins.power sleep-inactive-battery-typ
 gsettings set org.gnome.settings-daemon.plugins.power sleep-inactive-battery-timeout 600
 gsettings set org.gnome.desktop.session idle-delay 0
 
+# A hard hang loses everything since the journal's last sync; the default is 5 minutes.
+sudo install -d /etc/systemd/journald.conf.d
+printf '[Journal]\nSyncIntervalSec=15s\n' | sudo tee /etc/systemd/journald.conf.d/10-sync.conf >/dev/null
+sudo systemctl restart systemd-journald
+
 echo "== [3] Terminal readability (gnome-terminal, optimal for e-paper) =="
 P=$(gsettings get org.gnome.Terminal.ProfilesList default | tr -d "'")
 T="org.gnome.Terminal.Legacy.Profile:/org/gnome/terminal/legacy/profiles:/:$P/"
@@ -427,6 +432,9 @@ sudo apt-get install -y iio-sensor-proxy
 #    Symptom: the four physical orientations collapse into two, both of them
 #    landscape (transform 0 and 2).
 sudo install -m 0644 "$D/udev/61-sensor-pinenote.rules" /etc/udev/rules.d/
+# Poll the chip instead of using its interrupt, which storms after a resume
+# (docs/stability.md, section 2).
+sudo install -m 0644 "$D/udev/81-sensor-pinenote-poll.rules" /etc/udev/rules.d/
 sudo udevadm control --reload
 # 🔴 Only trigger that specific device. --subsystem-match=iio reissues ADD for
 #    saradc as well, and the power button (adc-keys) is attached to that ADC —

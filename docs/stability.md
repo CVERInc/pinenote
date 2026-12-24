@@ -56,7 +56,16 @@ press, and no further log.
 `iio-sensor-proxy-resume.service` (autorotate, 2026-09-09) restarts the proxy on every resume,
 and the storm often starts in the same second the proxy does, but not always: on 09-13 18:27:58
 it starts on the resume line itself. The journal does not reach back before 09-10, so there is
-no before-and-after for the accelerometer wiring. Not yet changed.
+no before-and-after for the accelerometer wiring.
+
+**Changed on 2026-12-24.** Reproduced with four RTC-woken suspends in a row: the storm began on
+the first wake, 24,000 lines in 70 seconds. The IRQ thread prints each one to the serial
+console, so CPU 0 did nothing else: Wi-Fi commands timed out (`-110`), RCU reported a CPU
+stalled for 21 s, and the second suspend failed.
+[`81-sensor-pinenote-poll.rules`](../setup/udev/81-sensor-pinenote-poll.rules) makes
+iio-sensor-proxy poll the chip, so the interrupt is never armed. The same four suspends then
+gave 4 interrupts, no stall and no timeout, with the orientation still reported after each wake.
+Arming the interrupt by hand first counted 32 in 3 s, so the line itself was live.
 
 ## 3. Paste that did not work, and a Shift that stayed down
 
@@ -96,17 +105,33 @@ required: any modeset allocates a new context. The source of the running kernel
 - `rockchip_ebc_ctx_free()` frees queue entries while iterating over them, a use-after-free
   whenever the queue is not empty.
 
-[`kernel/rockchip_ebc-ctx-alloc.patch`](../kernel/rockchip_ebc-ctx-alloc.patch) (GPL-2.0, like
+[`kernel/rockchip_ebc-survive-failures.patch`](../kernel/rockchip_ebc-survive-failures.patch) (GPL-2.0, like
 the file it changes) initialises the list first, iterates safely, uses `kvmalloc` for the four
 buffers only the CPU touches, and lets the three DMA buffers compact memory harder. The two
 functions, extracted and run under AddressSanitizer with each of the seven allocations failing
-in turn: the original crashes on all seven and the patched one returns NULL on all seven. The
-module builds against the installed headers. It has not run on the tablet yet.
+in turn: the original crashes on all seven and the patched one returns NULL on all seven.
 
-The patch does not explain 12-24. That boot left no evidence, and a panic cannot be told from a
-hang by whether the tablet came back: on this board every reset powers it off. What the screen
-showed can tell them apart. The charging screen means it reset; the last picture, frozen,
-means it hung. The `-22` loop of 12-12 is also still open.
+On the tablet, that half ran through seven completed suspends with memory filled by page cache, down to no
+free 4 MB block at all, without a failed allocation. Build it against the installed headers
+(`obj-m := rockchip_ebc.o`), put the module in `/lib/modules/$(uname -r)/updates/`, then run
+`depmod` and `update-initramfs -u`. The packaged module stays where it is; removing the one in
+`updates/` and repeating those two commands goes back to it.
+
+The `-22` of 12-12 is a second defect in the same driver. When powering the panel fails once,
+the PM core keeps the error and answers `-EINVAL` to every later request; a suspend and resume
+does not clear it. The refresh thread retries without sleeping, so the picture freezes, one CPU
+spins, and the journal takes on 169,000 lines in under two minutes of awake time. The first
+failure is not in the journal, most likely because the flood pushed it out of the 150 MB limit.
+The patch clears the stored error, waits 100 ms before trying again and rate-limits the message.
+This half follows from reading the source; the failure has not been reproduced,
+and this half is installed but had not been booted when this was written.
+
+Neither explains 12-24. That boot left no evidence, and a panic cannot be told from a hang by
+whether the tablet came back: on this board every reset powers it off. The screen can tell them
+apart. The charging screen means it reset; the last picture, frozen, means it hung. On 12-24 it
+was the last picture, so it hung, cause unknown. `SyncIntervalSec=15s` in
+`/etc/systemd/journald.conf.d/10-sync.conf` (the default is 5 minutes) gives the next one a
+better chance of leaving a trace.
 
 ## Reading it again
 
