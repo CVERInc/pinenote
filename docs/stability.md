@@ -124,7 +124,8 @@ spins, and the journal takes on 169,000 lines in under two minutes of awake time
 failure is not in the journal, most likely because the flood pushed it out of the 150 MB limit.
 The patch clears the stored error, waits 100 ms before trying again and rate-limits the message.
 This half follows from reading the source; the failure has not been reproduced,
-and this half is installed but had not been booted when this was written.
+so its recovery path is untested. The driver with both halves has been the one in use since
+2026-12-24 13:16, and two suspends on it were clean.
 
 Neither explains 12-24. That boot left no evidence, and a panic cannot be told from a hang by
 whether the tablet came back: on this board every reset powers it off. The screen can tell them
