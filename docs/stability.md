@@ -1,4 +1,4 @@
-# Stability: how the tablet died, 2026-09-10 to 09-15
+# Stability: how the tablet died, September and December 2026
 
 Part of [pinenote](../README.md).
 
@@ -73,6 +73,40 @@ now warns when it is on. The extensions went back to HEAD.
 
 The relays stay off anyway, so the tablet's own clipboard has one writer while the crashes
 above are being judged.
+
+## 4. December: the same allocation, and the bug behind the NULL
+
+Read on 2026-12-24, after the tablet was found dead in the morning.
+
+| Boot | Ended | What the journal shows |
+|---|---|---|
+| 11-25 17:39 | 12-12 11:39:25 | 11 s after a wake; the EBC driver repeating `Failed to request resume: -22` |
+| 12-12 12:51 | 12-23 12:21:54 | order-10 allocation failure, `rockchip_ebc_ctx_free`, NULL dereference (1) |
+| 12-23 12:22 | 12-24 05:34:23 | nothing: idle, no suspend in that boot, no kernel message, battery at 94% |
+
+The middle one is section 1 again, this time five days after the last resume, so a wake is not
+required: any modeset allocates a new context. The source of the running kernel
+(`211ba27556cc`) says why it is fatal:
+
+- `rockchip_ebc_ctx_alloc()` initialises `ctx->queue` after the buffers. If any of the seven
+  fails, `rockchip_ebc_ctx_free()` walks a list head that is still all zeroes. That is the
+  dereference of address 0.
+- The December failure has no `GFP_DMA` in its mode, so it was `phase[1]`: a 4 MB contiguous
+  block for a buffer the driver never maps for DMA.
+- `rockchip_ebc_ctx_free()` frees queue entries while iterating over them, a use-after-free
+  whenever the queue is not empty.
+
+[`kernel/rockchip_ebc-ctx-alloc.patch`](../kernel/rockchip_ebc-ctx-alloc.patch) (GPL-2.0, like
+the file it changes) initialises the list first, iterates safely, uses `kvmalloc` for the four
+buffers only the CPU touches, and lets the three DMA buffers compact memory harder. The two
+functions, extracted and run under AddressSanitizer with each of the seven allocations failing
+in turn: the original crashes on all seven and the patched one returns NULL on all seven. The
+module builds against the installed headers. It has not run on the tablet yet.
+
+The patch does not explain 12-24. That boot left no evidence, and a panic cannot be told from a
+hang by whether the tablet came back: on this board every reset powers it off. What the screen
+showed can tell them apart. The charging screen means it reset; the last picture, frozen,
+means it hung. The `-22` loop of 12-12 is also still open.
 
 ## Reading it again
 
